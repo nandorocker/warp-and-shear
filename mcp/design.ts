@@ -4,7 +4,7 @@ import { AMOUNT_MAX, EFFECTS, type Control, type EffectId } from '../src/core/ef
 import { isEmptyBox } from '../src/core/geom';
 import { buildScene, viewBox, type DesignState } from '../src/core/render';
 import { parseText } from '../src/core/text';
-import { assignDeep, cleanSettings, FONTS, fontFile, PRESETS, type FontId } from '../src/state';
+import { assignSettings, cleanSettings, FONTS, fontFile, PRESETS, type FontId } from '../src/state';
 
 const fontNames = Object.keys(FONTS) as FontId[];
 const color = z.string().regex(/^#[0-9a-f]{6}$/i, 'Use a six-digit hex color such as #ff5930');
@@ -20,7 +20,9 @@ const effects = Object.fromEntries(EFFECTS.map(({ id, label, controls }) => {
     ...Object.fromEntries(fields),
     enabled: z.boolean().describe(`Enable ${label}`),
     scope: z.enum(['block', 'line', 'glyph']),
-    amount: z.number().min(0).max(AMOUNT_MAX),
+    amount: id === 'cloth'
+      ? z.number().min(0).max(AMOUNT_MAX).describe('Legacy preset input. Set depth, turn and tilt directly for new designs.')
+      : z.number().min(0).max(AMOUNT_MAX),
   }).partial().describe(label)];
 }));
 
@@ -63,7 +65,7 @@ export function resolveDesign({ text, preset, settings }: z.infer<typeof renderI
   if (font && font !== state.type.font && settings?.type?.weight === undefined) {
     state.type.weight = FONTS[font].defaultWeight;
   }
-  assignDeep(state, settings);
+  assignSettings(state, settings);
   state.text = text;
   return cleanSettings(state);
 }

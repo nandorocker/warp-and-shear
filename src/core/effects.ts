@@ -26,6 +26,9 @@ export type PointFn = (x: number, y: number, f: Frame, band?: number) => [number
 export interface BaseParams {
   enabled: boolean;
   scope: Scope;
+}
+
+interface AmountParams extends BaseParams {
   /** Multiplies the effect's strength parameters. 1 = as set, 0 = no effect. */
   amount: number;
 }
@@ -44,11 +47,11 @@ export interface EffectDef<P extends BaseParams = BaseParams & Record<string, un
   id: string;
   label: string;
   defaults: P;
-  controls: { [K in Exclude<keyof P, keyof BaseParams>]?: Control };
+  controls: { [K in Exclude<keyof P, keyof AmountParams>]?: Control };
   /** Parameters Amount scales (each one must be 0 = neutral). */
-  strength: readonly Exclude<keyof P, keyof BaseParams>[];
+  strength: readonly Exclude<keyof P, keyof AmountParams>[];
   /** Parameters shown directly; the rest go under Details. */
-  primary: readonly Exclude<keyof P, keyof BaseParams>[];
+  primary: readonly Exclude<keyof P, keyof AmountParams>[];
   make(p: P): PointFn;
 }
 
@@ -60,8 +63,8 @@ export function clampAmount(a: number): number {
 }
 
 /** Params with Amount applied, clamped to each control's range. */
-export function effectiveParams<P extends BaseParams>(def: EffectDef<P>, p: P): P {
-  const amount = clampAmount(p.amount);
+export function effectiveParams<P extends BaseParams>(def: EffectDef<P>, p: P & { amount?: number }): P {
+  const amount = clampAmount(p.amount ?? 1);
   if (amount === 1) return p;
   const q = { ...p, amount } as unknown as Record<string, unknown>;
   for (const key of def.strength) {
@@ -77,7 +80,7 @@ export function effectiveParams<P extends BaseParams>(def: EffectDef<P>, p: P): 
 
 /* ------------------------------------------------------------------ */
 
-export interface JitterParams extends BaseParams {
+export interface JitterParams extends AmountParams {
   rotate: number;
   scale: number;
   shiftX: number;
@@ -113,7 +116,7 @@ const jitter: EffectDef<JitterParams> = {
 
 /* ------------------------------------------------------------------ */
 
-export interface ShearParams extends BaseParams {
+export interface ShearParams extends AmountParams {
   skewX: number;
   skewY: number;
   rotate: number;
@@ -151,7 +154,7 @@ const shear: EffectDef<ShearParams> = {
 
 export type EnvelopeStyle = 'flag' | 'arc' | 'bulge' | 'swell' | 'rise';
 
-export interface EnvelopeParams extends BaseParams {
+export interface EnvelopeParams extends AmountParams {
   style: EnvelopeStyle;
   bend: number;
   waves: number;
@@ -261,7 +264,6 @@ const cloth: EffectDef<ClothParams> = {
   defaults: {
     enabled: false,
     scope: 'block',
-    amount: 1,
     depth: 0.5,
     waves: 1,
     phase: 90,
@@ -273,18 +275,19 @@ const cloth: EffectDef<ClothParams> = {
     perspective: 0.3,
   },
   controls: {
-    depth: { min: -1.5, max: 1.5, step: 0.01, random: [0.2, 0.9] },
-    waves: { min: 0.1, max: 4, step: 0.05, random: [0.4, 1.8] },
-    phase: { label: 'phase °', min: -180, max: 180, step: 1 },
-    stagger: { label: 'stagger °', min: -180, max: 180, step: 1, random: [-45, 45] },
-    diagonal: { min: -2, max: 2, step: 0.01, random: [-0.8, 0.8] },
-    pole: { min: 0, max: 1, step: 0.01, random: [0, 0.8] },
-    turn: { label: 'turn °', min: -75, max: 75, step: 0.5, random: [-45, 45] },
-    tilt: { label: 'tilt °', min: -60, max: 60, step: 0.5, random: [-25, 25] },
-    perspective: { min: 0, max: 1, step: 0.01, random: [0.2, 0.9] },
+    depth: { label: 'Wave depth', min: -1.5, max: 1.5, step: 0.01, random: [0.2, 0.9] },
+    waves: { label: 'Waves', min: 0.1, max: 4, step: 0.05, random: [0.4, 1.8] },
+    phase: { label: 'Wave position °', min: -180, max: 180, step: 1 },
+    diagonal: { label: 'Wave slant', min: -2, max: 2, step: 0.01, random: [-0.8, 0.8] },
+    pole: { label: 'Depth taper', min: 0, max: 1, step: 0.01, random: [0, 0.8] },
+    stagger: { label: 'Stagger °', min: -180, max: 180, step: 1, random: [-45, 45] },
+    turn: { label: 'Turn °', min: -75, max: 75, step: 0.5, random: [-45, 45] },
+    tilt: { label: 'Tilt °', min: -60, max: 60, step: 0.5, random: [-25, 25] },
+    perspective: { label: 'Perspective', min: 0, max: 1, step: 0.01, random: [0.2, 0.9] },
   },
+  // Used to translate older Cloth 3D settings that still include Amount.
   strength: ['depth', 'turn', 'tilt'],
-  primary: ['waves'],
+  primary: ['depth', 'waves'],
   make: (p) => {
     const k = 2 * Math.PI * p.waves;
     const ph0 = p.phase * DEG;
@@ -365,7 +368,7 @@ export interface SliceShapes {
 
 export const SLICE_SHAPES = ['taper', 'grow', 'pinch', 'ripple', 'zigzag', 'bow'] as const;
 
-export interface SliceParams extends BaseParams, SliceShapes {
+export interface SliceParams extends AmountParams, SliceShapes {
   rails: Record<string, Rail>;
 }
 

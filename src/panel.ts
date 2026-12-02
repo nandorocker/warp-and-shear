@@ -1,6 +1,6 @@
 import { Pane, type FolderApi } from 'tweakpane';
 import { AMOUNT_MAX, EFFECTS, type Control, type EffectsState } from './core/effects';
-import type { DesignState, SliceLayout } from './core/render';
+import type { Aspect, DesignState, SliceLayout } from './core/render';
 import { FONTS, WEIGHT_NAMES, defaultState, nearestWeight, type FontId } from './state';
 import { clothWidget } from './widgets/cloth';
 import { envelopeWidget } from './widgets/envelope';
@@ -10,11 +10,36 @@ type BindParams = NonNullable<Parameters<FolderApi['addBinding']>[2]>;
 
 export interface PanelHooks {
   onChange(): void;
+  resetCloth(): void;
   /** Line bands of the current text, for the slice widget (null until the first draw). */
   sliceLayout(): SliceLayout | null;
 }
 
 const SCOPES = { Block: 'block', Line: 'line', Glyph: 'glyph' };
+const FRAME_RATIOS = [
+  { value: 'fit', label: 'Fit to text', text: 'Fit' },
+  { value: '1:1', label: '1:1 Square', text: '1:1' },
+  { value: '4:5', label: '4:5 Portrait', text: '4:5' },
+  { value: '3:4', label: '3:4 Portrait', text: '3:4' },
+  { value: '16:9', label: '16:9 Landscape', text: '16:9' },
+  { value: '9:16', label: '9:16 Vertical', text: '9:16' },
+] satisfies { value: Aspect; label: string; text: string }[];
+const CLOTH_SCOPES = { 'Whole text': 'block', 'Each line': 'line', 'Each glyph': 'glyph' };
+const CLOTH_HELP: Record<string, string> = {
+  diagonal: 'Angle the folds by shifting them from top to bottom.',
+  pole: 'Make the folds shallower toward the left edge.',
+  stagger: 'Shift the folds between pieces when applied to each line or glyph.',
+  perspective: 'Higher values make nearer parts look larger. Zero turns perspective off.',
+};
+
+function labelControl(row: HTMLElement, label: string, help?: string) {
+  const field = row.querySelector('input, select');
+  field?.setAttribute('aria-label', label);
+  if (help) {
+    row.querySelector('.tp-lblv_l')?.setAttribute('title', help);
+    field?.setAttribute('aria-description', help);
+  }
+}
 
 /** Builds the control panel. Effect sections are generated from each effect's control schema. */
 export function buildPanel(container: HTMLElement, state: DesignState, hooks: PanelHooks) {
@@ -122,22 +147,32 @@ export function buildPanel(container: HTMLElement, state: DesignState, hooks: Pa
     return b;
   }
 
-  /* Icon segmented control (Figma-style) in place of a dropdown. The hidden list binding keeps
+  /* Radio buttons in place of a dropdown. The hidden list binding keeps
      Tweakpane's row layout and its refresh path, so undo, presets and loads update it like any field. */
-  function segmented(folder: FolderApi, obj: object, key: string, items: { value: string; label: string; icon: string }[]) {
+  function segmented(
+    folder: FolderApi,
+    obj: object,
+    key: string,
+    items: { value: string; label: string; icon?: string; text?: string }[],
+    { label = key, className = 'seg' } = {},
+  ) {
     const rec = obj as Record<string, unknown>;
     const b = folder.addBinding(rec, key, { options: Object.fromEntries(items.map((i) => [i.label, i.value])) });
     const group = document.createElement('div');
-    group.className = 'seg';
+    group.className = className;
     group.setAttribute('role', 'radiogroup');
-    group.setAttribute('aria-label', key);
+    group.setAttribute('aria-label', label);
     const btns = items.map((item) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.setAttribute('role', 'radio');
       btn.title = item.label;
       btn.setAttribute('aria-label', item.label);
-      btn.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${item.icon}</svg>`;
+      if (item.icon) {
+        btn.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${item.icon}</svg>`;
+      } else {
+        btn.textContent = item.text ?? item.label;
+      }
       btn.addEventListener('click', () => {
         if (rec[key] === item.value) return;
         rec[key] = item.value;
@@ -228,6 +263,24 @@ export function buildPanel(container: HTMLElement, state: DesignState, hooks: Pa
   tb('fit', { label: 'fit width', min: 0, max: 1, step: 0.01 });
   tb('stepRatio', { label: 'step ratio', min: 1, max: 2.5, step: 0.01 });
 
+  const advancedType = tf.addFolder({ title: 'Advanced', expanded: false });
+  advancedType.element.classList.add('adv');
+  const minStep = 0.5;
+  const maxStep = 6;
+  // The renderer stores point spacing. Outline detail increases as that spacing shrinks.
+  const detailView = (type: DesignState['type']) => ({
+    get detail() {
+      return minStep + maxStep - type.detail;
+    },
+    set detail(value: number) {
+      type.detail = Number((minStep + maxStep - value).toFixed(10));
+    },
+  });
+  const detail = bindR(advancedType, detailView(state.type), detailView(defaults.type), 'detail', {
+    label: 'Outline detail', min: minStep, max: maxStep, step: 0.1,
+  });
+  labelControl(detail.element, 'Outline detail', 'Higher detail makes warped outlines smoother and adds more points.');
+
   /* Color */
   const cf = pane.addFolder({ title: 'Color' });
   for (const k of ['background', 'text', 'highlight']) bindR(cf, state.color, defaults.color, k);
@@ -252,7 +305,16 @@ export function buildPanel(container: HTMLElement, state: DesignState, hooks: Pa
     const defP = defaults.effects[def.id as keyof EffectsState] as object;
     const bind = (folder: FolderApi, key: string) => {
       const { random: _r, ...params } = controls[key];
-      return bindR(folder, p, defP, key, params);
+      if (def.id !== 'cloth') return bindR(folder, p, defP, key, params);
+
+      // Older Amount values can produce finer increments than the original sliders.
+      // Keep those values through refreshes while retaining the original keyboard increment.
+      const { step, ...range } = params;
+      const b = bindR(folder, p, defP, key, def.strength.some((k) => k === key)
+        ? { ...range, keyScale: step, format: (value: number) => String(Number(value.toFixed(3))) }
+        : params);
+      labelControl(b.element, (params.label ?? key).replace(/ °$/, ''), CLOTH_HELP[key]);
+      return b;
     };
 
     const f = pane.addFolder({ title: def.label, expanded: p.enabled });
@@ -265,8 +327,14 @@ export function buildPanel(container: HTMLElement, state: DesignState, hooks: Pa
     f.element.append(power);
     const rest: { disabled: boolean }[] = [];
     // Slice warp works on the whole block: its rails are the boundaries between lines.
-    if (def.id !== 'slice') rest.push(bindR(f, p, defP, 'scope', { options: SCOPES }));
-    rest.push(bindR(f, p, defP, 'amount', { min: 0, max: AMOUNT_MAX, step: 0.01 }));
+    if (def.id !== 'slice') {
+      const scope = bindR(f, p, defP, 'scope', def.id === 'cloth'
+        ? { label: 'Apply to', options: CLOTH_SCOPES }
+        : { options: SCOPES });
+      if (def.id === 'cloth') scope.element.querySelector('select')?.setAttribute('aria-label', 'Apply to');
+      rest.push(scope);
+    }
+    if ('amount' in def.defaults) rest.push(bindR(f, p, defP, 'amount', { min: 0, max: AMOUNT_MAX, step: 0.01 }));
 
     const widget =
       def.id === 'envelope'
@@ -302,8 +370,17 @@ export function buildPanel(container: HTMLElement, state: DesignState, hooks: Pa
       // A quiet disclosure row (styled in CSS), not another section header.
       const details = f.addFolder({ title: 'Advanced', expanded: false });
       details.element.classList.add('adv');
-      for (const key of secondary) rest.push(bind(details, key));
+      if (def.id === 'cloth') details.element.classList.add('cloth-advanced');
+      for (const key of secondary) {
+        if (def.id === 'cloth' && key === 'turn') {
+          const divider = details.addBlade({ view: 'separator' });
+          divider.element.classList.add('cloth-divider');
+          divider.element.setAttribute('role', 'separator');
+        }
+        rest.push(bind(details, key));
+      }
     }
+    if (def.id === 'cloth') f.addButton({ title: 'Reset Cloth 3D' }).on('click', hooks.resetCloth);
 
     const sync = () => {
       rest.forEach((b) => (b.disabled = !p.enabled));
@@ -325,10 +402,21 @@ export function buildPanel(container: HTMLElement, state: DesignState, hooks: Pa
     });
   }
 
-  /* Output */
-  const of = pane.addFolder({ title: 'Output', expanded: false });
-  bindR(of, state.output, defaults.output, 'padding', { min: 0, max: 0.5, step: 0.01 });
-  bindR(of, state.type, defaults.type, 'detail', { label: 'curve step', min: 0.5, max: 6, step: 0.1 });
+  const artboard = pane.addFolder({ title: 'Artboard' });
+  const ratio = segmented(artboard, state.output, 'aspect', FRAME_RATIOS, { label: 'Aspect ratio', className: 'ratio-pills' });
+  ratio.element.classList.add('frame-ratio-row');
+  const paddingView = (output: DesignState['output']) => ({
+    get padding() {
+      return output.padding * 100;
+    },
+    set padding(value: number) {
+      output.padding = value / 100;
+    },
+  });
+  const padding = bindR(artboard, paddingView(state.output), paddingView(defaults.output), 'padding', {
+    label: 'Padding %', min: 0, max: 50, step: 1,
+  });
+  labelControl(padding.element, 'Padding', 'Space around the text, as a percentage of its longer side.');
 
   pane.on('change', () => {
     updateResets();

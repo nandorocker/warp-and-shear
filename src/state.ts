@@ -1,4 +1,4 @@
-import { EFFECTS, clampAmount, type Control, type EffectsState } from './core/effects';
+import { EFFECTS, clampAmount, cloth, effectiveParams, type Control, type EffectsState } from './core/effects';
 import type { DesignState } from './core/render';
 
 /** Families and the weights baked for each (see scripts/build-fonts.sh). `defaultWeight` is what the family used
@@ -155,7 +155,7 @@ export function applyReset(state: DesignState) {
   applyPreset(state, { text: '' });
 }
 
-/** Reset typography and colors. Curve step is an Output control. */
+/** Reset typography and colors while keeping the outline detail used to render the design. */
 export function applyResetStyles(state: DesignState) {
   const { type: { detail: _detail, ...type }, color } = defaultState();
   assignDeep(state, { type, color });
@@ -164,6 +164,12 @@ export function applyResetStyles(state: DesignState) {
 /** Restore the effect settings and turn the effects off. */
 export function applyResetEffects(state: DesignState) {
   assignDeep(state.effects, defaultEffects());
+}
+
+/** Restore Cloth 3D's wave, view and scope while keeping its current on/off state. */
+export function applyResetCloth(state: DesignState) {
+  const { enabled: _enabled, ...settings } = cloth.defaults;
+  Object.assign(state.effects.cloth, settings);
 }
 
 /* ---------------- deep assign (keeps object identity for UI bindings) ---------------- */
@@ -185,11 +191,22 @@ export function assignDeep<T extends object>(target: T, src: DeepPartial<T> | un
   return target;
 }
 
+/** Apply settings over the current design, folding legacy Cloth 3D Amount into the resulting controls. */
+export function assignSettings(state: DesignState, raw: unknown) {
+  assignDeep(state, raw as DeepPartial<DesignState>);
+  const amount = (raw as { effects?: { cloth?: { amount?: unknown } } } | null)?.effects?.cloth?.amount;
+  if (typeof amount === 'number' && Number.isFinite(amount)) {
+    const p = state.effects.cloth;
+    const effective = effectiveParams(cloth, { ...p, amount });
+    for (const key of cloth.strength) p[key] = effective[key];
+  }
+}
+
 /** Replace `state` in place with defaults + preset. */
 export function applyPreset(state: DesignState, preset: DeepPartial<DesignState>, keepText = false) {
   const text = state.text;
   assignDeep(state, defaultState());
-  assignDeep(state, preset);
+  assignSettings(state, preset);
   legacyWeight(state, preset);
   if (keepText) state.text = text;
   sanitize(state);
@@ -204,7 +221,7 @@ function legacyWeight(state: DesignState, raw: unknown) {
 }
 
 function sanitize(state: DesignState) {
-  for (const p of Object.values(state.effects)) p.amount = clampAmount(p.amount);
+  for (const p of Object.values(state.effects)) if ('amount' in p) p.amount = clampAmount(p.amount);
   state.effects.slice.scope = 'block'; // its rails are line boundaries, so it only makes sense on the block
   if (!(state.type.font in FONTS)) state.type.font = defaultState().type.font; // the renderer and menus index FONTS directly
   state.type.weight = nearestWeight(state.type.font as FontId, state.type.weight);
@@ -245,7 +262,7 @@ export function randomizeEffects(state: DesignState) {
   const scopes = ['block', 'line', 'glyph'] as const;
   const pick = <T>(xs: readonly T[]) => xs[Math.floor(Math.random() * xs.length)];
   // Slice's hand-drawn rails (and its amount) are left alone; only its named shapes are rerolled.
-  for (const [id, p] of Object.entries(state.effects)) if (id !== 'slice') p.amount = 1;
+  for (const [id, p] of Object.entries(state.effects)) if (id !== 'slice' && 'amount' in p) p.amount = 1;
   state.effects.jitter.enabled = Math.random() < 0.25;
   state.effects.shear.enabled = Math.random() < 0.85;
   state.effects.envelope.enabled = Math.random() < 0.5;
@@ -292,19 +309,13 @@ export function mutateEffects(state: DesignState, amount = 0.12) {
 const KEY = 'warp-and-shear:v1';
 
 export function loadSaved(): DesignState {
-  const state = defaultState();
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      assignDeep(state, parsed);
-      legacyWeight(state, parsed);
-    }
+    if (raw) return cleanSettings(JSON.parse(raw));
   } catch {
     /* private mode or corrupt data: start fresh */
   }
-  sanitize(state);
-  return state;
+  return defaultState();
 }
 
 /** Returns false when the browser refused to store it (private mode, quota). */

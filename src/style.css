@@ -568,25 +568,6 @@ button.primary:hover {
   }
 }
 
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 0 9px 6px;
-}
-
-.chip {
-  padding: 1px 9px;
-  border-radius: 10px;
-  font-size: 11.5px;
-}
-
-.chip[aria-checked='true'] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
-
 .side {
   background: var(--panel);
   border-right: 1px solid var(--line);
@@ -911,6 +892,18 @@ button.primary {
 /* Its rows line up with the effect's own rows instead of being indented a level. */
 #pane .adv > .tp-fldv_c {
   padding-left: 0;
+}
+
+#pane .cloth-advanced {
+  border-top: 1px solid var(--tp-groove-foreground-color);
+  padding-top: 4px;
+}
+
+#pane .cloth-divider {
+  height: 1px;
+  margin: 4px 0;
+  border: 0;
+  background: var(--tp-groove-foreground-color);
 }
 
 /* Per-effect on/off checkbox, left of the section name. */
@@ -1278,9 +1271,44 @@ button.primary {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
-.seg button:focus-visible {
+.seg button:focus-visible,
+.ratio-pills button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
+}
+
+#pane .frame-ratio-row > .tp-lblv_l {
+  display: none;
+}
+
+#pane .frame-ratio-row > .tp-lblv_v {
+  width: 100%;
+}
+
+.ratio-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.ratio-pills button {
+  flex: 1 0 auto;
+  min-width: 39px;
+  min-height: 30px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 11.5px;
+}
+
+.ratio-pills button[aria-checked='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+}
+
+.ratio-pills button[aria-checked='true']:focus-visible {
+  outline-color: var(--fg);
 }
 
 /* Reset-to-default icon beside each field. The slot is always reserved so fields don't shift when it appears. */

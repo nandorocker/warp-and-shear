@@ -28,6 +28,7 @@ import {
   PRESETS,
   applyPreset,
   applyReset,
+  applyResetCloth,
   applyResetEffects,
   applyResetStyles,
   applyWelcome,
@@ -259,14 +260,18 @@ textEl.addEventListener('keydown', (e) => {
 
 type Snapshot = Parameters<typeof applyPreset>[1];
 
-const panel = buildPanel($('#pane'), state, { onChange: schedule, sliceLayout: () => scene?.slice ?? null });
+const panel = buildPanel($('#pane'), state, {
+  onChange: schedule,
+  resetCloth: () => change(() => applyResetCloth(state), 'Reset Cloth 3D'),
+  sliceLayout: () => scene?.slice ?? null,
+});
 history.rebase(); // Tweakpane may have normalised values while binding; make that the baseline
 
 /** Re-sync every control with `state` after it was replaced wholesale (preset, undo, load…). */
 function syncUi() {
   textEl.value = state.text;
   panel.refresh();
-  syncExportUi();
+  syncTransparency();
 }
 
 /** Run a discrete, whole-design action as its own undo step. */
@@ -338,9 +343,6 @@ function showToast(message: string, action?: { label: string; run: () => void; h
 /* ---------------- menus ---------------- */
 
 const transparentEl = $<HTMLButtonElement>('#transparent');
-const isOn = (el: HTMLElement) => el.getAttribute('aria-checked') === 'true';
-const setOn = (el: HTMLElement, on: boolean) => el.setAttribute('aria-checked', String(on));
-const frameChips = $<HTMLDivElement>('#frame-chips');
 
 const presetsMenu = attachMenu($('#presets-wrap'), $<HTMLButtonElement>('#presets-btn'), $('#presets-menu'));
 attachMenu($('#reset-wrap'), $<HTMLButtonElement>('#reset-btn'), $('#reset-menu'));
@@ -672,41 +674,16 @@ function exportAll() {
 
 renderPresets();
 
-// Frame + transparency live in the export menu, since that's when they matter.
-const FRAMES: [string, string][] = [
-  ['fit', 'Fit'],
-  ['1:1', '1:1'],
-  ['4:5', '4:5'],
-  ['3:4', '3:4'],
-  ['16:9', '16:9'],
-  ['9:16', '9:16'],
-];
-for (const [value, label] of FRAMES) {
-  const chip = document.createElement('button');
-  chip.className = 'chip';
-  chip.setAttribute('role', 'menuitemradio');
-  chip.dataset.value = value;
-  chip.textContent = label;
-  chip.addEventListener('click', () => {
-    state.output.aspect = value as typeof state.output.aspect;
-    syncExportUi();
-    schedule();
-  });
-  frameChips.append(chip);
-}
 transparentEl.addEventListener('click', () => {
-  state.output.transparent = !isOn(transparentEl);
-  syncExportUi();
+  state.output.transparent = !state.output.transparent;
+  syncTransparency();
   schedule();
 });
 
-function syncExportUi() {
-  for (const chip of frameChips.querySelectorAll<HTMLElement>('.chip')) {
-    chip.setAttribute('aria-checked', String(chip.dataset.value === state.output.aspect));
-  }
-  setOn(transparentEl, state.output.transparent);
+function syncTransparency() {
+  transparentEl.setAttribute('aria-checked', String(state.output.transparent));
 }
-syncExportUi();
+syncTransparency();
 
 /* Show ⌘ on macOS and Ctrl elsewhere. */
 function shortcutLabel(spec: string): string {

@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { test, type TestContext } from 'node:test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { renderInput, resolveDesign } from './design';
 import { createNodeMcp } from './node';
 
 const downloadSecret = 'integration-tests-only-download-key';
@@ -111,4 +112,24 @@ test('rejects invalid designs with the 2025-11-25 protocol', async (t) => {
   assert.ok(!rendered.result.isError);
   const { downloadUrl } = JSON.parse(rendered.result.content[0].text);
   assert.equal((await fetch(downloadUrl)).status, 200);
+});
+
+test('translates legacy Cloth 3D Amount after merging preset overrides', () => {
+  const design = (amount: number) => resolveDesign(renderInput.parse({
+    text: 'Make it move',
+    preset: 'Billowing sheet',
+    settings: { effects: { cloth: { amount, turn: 28.5 } } },
+  })).effects.cloth;
+
+  const fractional = design(0.37);
+  assert.equal(fractional.depth, 0.9 * 0.37);
+  assert.equal(fractional.turn, 28.5 * 0.37);
+  assert.equal(fractional.tilt, 25 * 0.37);
+  assert.equal(fractional.perspective, 0.8);
+  assert.ok(!('amount' in fractional));
+
+  const flat = design(0);
+  assert.equal(flat.enabled, true);
+  assert.deepEqual([flat.depth, flat.turn, flat.tilt], [0, 0, 0]);
+  assert.equal(design(2).depth, 1.5);
 });
